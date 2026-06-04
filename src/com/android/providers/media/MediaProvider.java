@@ -230,6 +230,7 @@ import android.os.UserManager;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageManager.StorageVolumeCallback;
 import android.os.storage.StorageVolume;
+import android.os.SystemProperties;
 import android.preference.PreferenceManager;
 import android.provider.AsyncContentProvider;
 import android.provider.BaseColumns;
@@ -10602,22 +10603,26 @@ public class MediaProvider extends ContentProvider {
         resolver.notifyChange(getBaseContentUri(volumeName), null);
 
         if (LOGV) Log.v(TAG, "Attached volume: " + volume);
-        if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
-            // Also notify on synthetic view of all devices
-            resolver.notifyChange(getBaseContentUri(MediaStore.VOLUME_EXTERNAL), null);
+        //ODROID
+        boolean createMediaFolers = SystemProperties.getBoolean("persist.create_media_folders", true);
+        if (createMediaFolers) {
+            if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
+                // Also notify on synthetic view of all devices
+                resolver.notifyChange(getBaseContentUri(MediaStore.VOLUME_EXTERNAL), null);
 
-            ForegroundThread.getExecutor().execute(() -> {
-                mExternalDatabase.runWithTransaction((db) -> {
-                    ensureDefaultFolders(volume, db);
-                    ensureThumbnailsValid(volume, db);
-                    return null;
+                ForegroundThread.getExecutor().execute(() -> {
+                    mExternalDatabase.runWithTransaction((db) -> {
+                        ensureDefaultFolders(volume, db);
+                        ensureThumbnailsValid(volume, db);
+                        return null;
+                    });
+
+                    // We just finished the database operation above, we know that
+                    // it's ready to answer queries, so notify our DocumentProvider
+                    // so it can answer queries without risking ANR
+                    MediaDocumentsProvider.onMediaStoreReady(getContext());
                 });
-
-                // We just finished the database operation above, we know that
-                // it's ready to answer queries, so notify our DocumentProvider
-                // so it can answer queries without risking ANR
-                MediaDocumentsProvider.onMediaStoreReady(getContext());
-            });
+            }
         }
         return uri;
     }
